@@ -1,0 +1,33 @@
+<launch>
+  <!-- DRY RUN: do not launch any Pioneer base driver or publish /cmd_vel. -->
+  <arg name="start_detector" default="true"/>
+  <arg name="start_bridge" default="true"/>
+
+  <node pkg="person_following_launch" type="run_ros_py2.sh"
+        name="bbox_bridge_launcher" args="person_ros_bbox_bridge.py"
+        if="$(arg start_bridge)" output="screen" respawn="false" />
+
+  <node pkg="person_following_launch" type="run_rotated_detector.sh"
+        name="rotated_detector_launcher"
+        if="$(arg start_detector)" output="screen" respawn="false" />
+
+  <node pkg="person_following_launch" type="run_ros_py2.sh"
+        name="distance_estimator_launcher" args="distance_estimator_v2.py"
+        output="screen" respawn="false" />
+
+  <node pkg="person_following_launch" type="run_ros_py2.sh"
+        name="direction_estimator_launcher" args="person_direction_estimator.py"
+        output="screen" respawn="false" />
+
+  <node pkg="person_following_launch" type="run_ros_py2.sh"
+        name="linear_controller_launcher" args="linear_velocity_controller_dry_run.py"
+        output="screen" respawn="false" />
+
+  <node pkg="person_following_launch" type="run_ros_py2.sh"
+        name="angular_controller_launcher" args="angular_velocity_controller_dry_run.py"
+        output="screen" respawn="false" />
+
+  <node pkg="person_following_launch" type="run_ros_py2.sh"
+        name="integrated_controller_launcher" args="person_following_integrated_dry_run.py"
+        output="screen" respawn="false" />
+</launch>
