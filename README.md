@@ -51,18 +51,18 @@ Python 3 detector -> localhost UDP/JSON -> Python 2 ROS bridge
                                         Target 3.5 m; DRY-RUN Twist
                                                       |
                                                       v
-                                           B8.10 Safety Gate <----------+
+                                                 Safety Gate <----------+
                                                       |                 |
                                                       v                 |
                                            Gated DRY-RUN Twist          |
                                            Zero when STOP=True         |
                                                       ^                 |
                                                       |                 |
-Pioneer sonars -> B8.5.3 sonar monitor -> B8.5.4 STOP integration -----+
+Pioneer sonars ->     sonar monitor ->       STOP integration -----+
    (16 points)       OBSTACLE / UNKNOWN        STOP on both states
                                                       |
                                                       v
-                                  B8.5.5 independent ROS supervisor
+                                         independent ROS supervisor
                                   + motor state / odometry monitoring
                                                       |
                                                       v
@@ -72,7 +72,6 @@ NO connection from the gated dry-run Twist to /RosAria/cmd_vel.
 Automatic physical stopping while moving was NOT validated.
 ```
 
-**Interpretation:** The identifiers `B5.6`, `B8.5.3`, `B8.10`, etc. are **historical experiment/script identifiers**, not the current automatically numbered LaTeX section numbers. For section references in the report, use LaTeX `\label` / `\ref` rather than copying these identifiers as section numbers.
 
 ## 4. Development workflow and results
 
@@ -163,7 +162,7 @@ The Safety Gate (`b8_10_person_following_safety_gate.py`) receives dry-run contr
 |---|---|
 | `/person/center`, `/person/visible`, `/person/bbox` | Camera detection information; some legacy messages lack original acquisition timestamps |
 | `/person/distance_m`, `/person/distance_valid`, `/person/distance_status` | Preliminary monocular ranging and diagnostics |
-| `/person/following_v1/cmd_vel_dry_run` | B5.6 non-actuating following proposal |
+| `/person/following_v1/cmd_vel_dry_run` | non-actuating following proposal |
 | `/person/following_v1/valid`, `/person/following_v1/status` | Following-controller validity and state |
 | `/RosAria/sonar` | Sonar PointCloud |
 | `/person/sonar_monitor/status`, `/person/sonar_monitor/detail` | Sonar classification and diagnostics |
@@ -228,7 +227,7 @@ The experiment was deliberately concluded rather than bypassing an unresolved so
 
 The main result is a **documented modular software architecture whose final non-actuating control path inhibits commanded motion when sensor information is missing or unsafe**. This provides an experimentally grounded basis for future research, not a finished autonomous deployment.
 
-## 9. Future work (not part of this completed project)
+## 9. Future work
 
 1. Calibrated, acquisition-time synchronized and identity-aware person tracking, bearing and distance estimation.
 2. Verified sonar placement and full swept-path sensing coverage; potentially additional sensing or restoration of LiDAR.
@@ -236,10 +235,6 @@ The main result is a **documented modular software architecture whose final non-
 4. Independent physical stopping validation, including measured response time and stopping distance.
 5. Redesigned continuous-operation supervisor and progressively supervised physical person-following tests, only after those prerequisites are satisfied.
 
-## 10. Documentation
-
-The full LaTeX report contains the experiment chronology, controller mathematics, terminal logs, numerical results, validation evidence and limitations. Preserve original images, logs and controller revisions alongside it. When publishing source code, reports or demonstration videos, link only to their actual repository paths or verified public URLs, and avoid exposing laboratory credentials.
-
 ---
 
-**Research status: Completed as a software integration and experimental validation study (December 2026).**
+**Research status: Completed as a software integration and experimental validation study.**
