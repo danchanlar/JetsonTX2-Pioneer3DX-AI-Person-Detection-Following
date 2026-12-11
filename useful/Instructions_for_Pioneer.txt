@@ -1,0 +1,474 @@
+PIONEER 3-DX — FIRST CONTROLLED LINEAR MOTION VERIFICATION
+Technical Experiment Report
+Date: 11 November 2026 (documentation date; timestamps below are from the robot logs)
+Platform: Pioneer 3-DX / NVIDIA Jetson TX2 / Ubuntu 18.04 / ROS Melodic / ROSARIA
+
+======================================================================
+1. OBJECTIVE
+======================================================================
+
+The purpose of this experiment was to verify that the Pioneer 3-DX mobile
+robot can perform a short, low-speed, controlled forward translation through
+commands sent from the NVIDIA Jetson TX2 using ROS Melodic and ROSARIA.
+
+The nominal target displacement was 0.10 m (10 cm). A conservative stop
+threshold of 0.08 m was used to allow for additional motion while the robot
+slowed and the stop sequence completed. The commanded linear speed was
+0.05 m/s (5 cm/s), with zero commanded angular velocity.
+
+This was a preliminary base-motion test, not an autonomous navigation or
+obstacle-avoidance demonstration. No independently measured physical travel
+distance was reported; all numeric displacement results below are based on
+ROSARIA odometry.
+
+======================================================================
+2. RELEVANT SYSTEM CONFIGURATION
+======================================================================
+
+Robot base:          Pioneer 3-DX (differential-drive mobile platform)
+Onboard computer:    NVIDIA Jetson TX2
+Operating system:    Ubuntu 18.04
+ROS distribution:    ROS Melodic
+Motion interface:    rosaria / RosAria node
+Serial interface:    /dev/ttyUSB0 (previously verified as Pioneer controller)
+Control topic:       /RosAria/cmd_vel (geometry_msgs/Twist)
+Odometry topic:      /RosAria/pose (nav_msgs/Odometry)
+Motor state topic:   /RosAria/motors_state (std_msgs/Bool)
+Motor enable:        /RosAria/enable_motors (std_srvs/Empty)
+Motor disable:       /RosAria/disable_motors (std_srvs/Empty)
+
+The laboratory computer was connected to the Jetson through SSH after the
+working network connection had been restored. ROS and motion-control
+commands were run on the Jetson. The PTU was not commanded to move during
+this base-motion test.
+
+======================================================================
+3. PRE-EXPERIMENT SAFETY PREPARATION
+======================================================================
+
+The intended operating precautions were:
+
+- Use a level, clear floor, with ample free space around and ahead of the
+  robot (at least 1 m in the forward direction was recommended).
+- Prevent power and data cables from entering the wheels' path or pulling
+  against the moving base; do not run if tether routing is unsafe.
+- Keep the Jetson powered from its dedicated supply.
+- Keep the PTU stationary during the base-motion test.
+- Ensure the physical motor stop/disable control is immediately accessible
+  and have a person supervising the robot locally.
+- Confirm that no other ROS node is publishing competing motion commands.
+- Use an on-robot ROS program for the timed, odometry-limited movement;
+  do not depend solely on SSH latency or a manually timed terminal command.
+
+The physical stop/disable mechanism takes precedence if the robot moves
+unexpectedly. ROS watchdog and software stop routines are additional safety
+layers, not guarantees of collision avoidance or exact stopping distance.
+
+======================================================================
+4. START ROS MASTER AND ROSARIA
+======================================================================
+
+On the Jetson, Terminal 1:
+
+    source /opt/ros/melodic/setup.bash
+    source ~/catkin_ws/devel/setup.bash
+    roscore
+
+On the Jetson, Terminal 2 (after checking the Pioneer serial mapping):
+
+    source /opt/ros/melodic/setup.bash
+    source ~/catkin_ws/devel/setup.bash
+    ls -l /dev/ttyUSB*
+    rosrun rosaria RosAria _port:=/dev/ttyUSB0
+
+On the Jetson, Terminal 3:
+
+    source /opt/ros/melodic/setup.bash
+    source ~/catkin_ws/devel/setup.bash
+
+Commands used to examine the running ROS graph:
+
+    rosnode list
+    rostopic list | grep RosAria
+    rostopic echo -n 1 /RosAria/pose
+    rostopic echo -n 1 /RosAria/motors_state
+    rosservice list | grep RosAria
+
+The following were observed:
+
+    rosnode list:
+        /RosAria
+        /rosout
+
+    ROSARIA topics included:
+        /RosAria/battery_recharge_state
+        /RosAria/battery_state_of_charge
+        /RosAria/battery_voltage
+        /RosAria/bumper_state
+        /RosAria/cmd_vel
+        /RosAria/motors_state
+        /RosAria/parameter_descriptions
+        /RosAria/parameter_updates
+        /RosAria/pose
+        /RosAria/sonar
+        /RosAria/sonar_pointcloud2
+
+    ROSARIA services included:
+        /RosAria/disable_motors
+        /RosAria/enable_motors
+        /RosAria/get_loggers
+        /RosAria/set_logger_level
+        /RosAria/set_parameters
+
+The initial /RosAria/pose message reported:
+
+    header.frame_id:     odom
+    child_frame_id:     base_link
+    position:           x=0.0, y=0.0, z=0.0
+    orientation:        x=0.0, y=0.0, z=0.0, w=1.0
+    linear velocity:    x=0.0, y=0.0, z=0.0
+    angular velocity:   x=0.0, y=0.0, z=0.0
+
+    /RosAria/motors_state:
+        data: False
+
+These observations established that ROSARIA was running, odometry was
+available, and the motors were disabled at that point in the procedure.
+The later experiment measured displacement relative to its own starting
+odometry position, not relative to the earlier zero pose.
+
+======================================================================
+5. ZERO-VELOCITY COMMAND AND COMMAND-TOPIC INSPECTION
+======================================================================
+
+A zero-velocity message was published before enabling motion:
+
+    rostopic pub -1 /RosAria/cmd_vel geometry_msgs/Twist \
+      "{linear: {x: 0.0, y: 0.0, z: 0.0}, angular: {x: 0.0, y: 0.0, z: 0.0}}"
+
+The terminal returned:
+
+    publishing and latching message for 3.0 seconds
+
+Next, the command interface was inspected:
+
+    rostopic info /RosAria/cmd_vel
+
+Observed result:
+
+    Type: geometry_msgs/Twist
+    Publishers: None
+    Subscribers:
+     * /RosAria (http://ubuntu-desktop:40327/)
+
+Thus, no other publisher was shown controlling /RosAria/cmd_vel at the time
+of the check. The zero-velocity publication established that the command
+interface was accessible, but by itself did not test stopping under motion.
+
+======================================================================
+6. WATCHDOG VERIFICATION IN THE INSTALLED ROSARIA SOURCE
+======================================================================
+
+The following query initially returned a missing parameter:
+
+    rosparam get /RosAria/cmd_vel_timeout
+
+    ERROR: Parameter [/RosAria/cmd_vel_timeout] is not set
+
+This does NOT necessarily mean the watchdog is disabled: the source code
+uses a fallback value when the parameter is not externally provided.
+
+The package location was confirmed:
+
+    rospack find rosaria
+
+    /home/perception/catkin_ws/src/rosaria
+
+The installed source file was inspected:
+
+    sed -n '510,525p' ~/catkin_ws/src/rosaria/RosAria.cpp
+    sed -n '730,755p' ~/catkin_ws/src/rosaria/RosAria.cpp
+
+The watchdog setup includes:
+
+    double cmdvel_timeout_param = 0.6;
+    n.param("cmd_vel_timeout", cmdvel_timeout_param, 0.6);
+    cmdvel_timeout = ros::Duration(cmdvel_timeout_param);
+    if (cmdvel_timeout_param > 0.0)
+      cmdvel_watchdog_timer = n.createTimer(
+        ros::Duration(0.1), &RosAriaNode::cmdvel_watchdog, this);
+
+The watchdog callback includes:
+
+    if (ros::Time::now() - veltime > ros::Duration(0.6))
+    {
+      robot->lock();
+      robot->setVel(0.0);
+      if(robot->hasLatVel())
+        robot->setLatVel(0.0);
+      robot->setRotVel(0.0);
+      robot->unlock();
+    }
+
+Interpretation:
+
+- The inspected source configures a watchdog timer with a 0.1-second
+  callback interval if the effective timeout parameter is positive.
+- The callback requests zero translational and rotational velocity after
+  0.6 seconds without new velocity messages.
+- The callback uses an explicit 0.6-second condition. Merely changing the
+  parameter may not change that hard-coded threshold in this source.
+- Reviewing source provides strong implementation evidence but is not an
+  independent physical test of the watchdog or proof that every runtime
+  failure mode is covered.
+
+======================================================================
+7. PYTHON / ROS COMPATIBILITY
+======================================================================
+
+Installed versions:
+
+    python --version
+        Python 2.7.17
+    python3 --version
+        Python 3.6.9
+
+A Python 3 attempt to import rospy failed with a missing 'rospkg'
+module, because this ROS Melodic environment uses Python 2 paths and
+dependencies. The following Python 2 test succeeded:
+
+    python -c "import rospy; from nav_msgs.msg import Odometry; \
+      from geometry_msgs.msg import Twist; print('ROS Python 2 OK')"
+
+Output:
+
+    ROS Python 2 OK
+
+Therefore, the motion script was implemented for Python 2.7 rather than
+requiring changes to the existing ROS installation.
+
+======================================================================
+8. EXPERIMENTAL CONTROL METHOD
+======================================================================
+
+Motion parameters used:
+
+    TARGET_DISTANCE  = 0.10 m   (nominal goal)
+    STOP_DISTANCE    = 0.08 m   (software stopping threshold)
+    SPEED            = 0.05 m/s (forward)
+    Angular velocity = 0.00 rad/s
+    Command rate     = 10 Hz
+    MAX_DURATION     = 4.0 s
+    ODOM_TIMEOUT     = 0.5 s
+
+The script was stored as:
+
+    /home/perception/pioneer_move_10cm.py
+
+The main program flow was:
+
+  1. Initialize a rospy node.
+  2. Subscribe to odometry and motor-state feedback.
+  3. Open a publisher to /RosAria/cmd_vel.
+  4. Wait for the motor-enable and motor-disable services.
+  5. Require fresh odometry and an initially disabled motor state.
+  6. Send several zero-velocity messages.
+  7. Save the current (x0, y0) odometry position.
+  8. Call /RosAria/enable_motors and wait for confirmed motor state.
+  9. Publish forward velocity commands (0.05 m/s) at 10 Hz.
+ 10. Calculate planar displacement from the starting pose:
+
+       d = sqrt((x - x0)^2 + (y - y0)^2)
+
+ 11. Initiate stopping when d >= 0.08 m, after 4 seconds, or if odometry
+     becomes stale / the motors are unexpectedly disabled.
+ 12. Repeatedly publish zero velocity, call the motor-disable service,
+     and report the final odometry distance.
+
+The 0.08-m stopping threshold was selected conservatively for this first
+trial, since the robot may continue moving during the stop sequence. It
+was not a measured braking-distance constant or a guarantee of 0.10 m
+physical travel. Since odometry displacement is computed as Euclidean
+separation from the initial point, it is not a full trajectory-length
+measurement and does not independently ensure the heading stays constant.
+
+The script was created on the Jetson via a shell heredoc and syntax checked:
+
+    python -m py_compile ~/pioneer_move_10cm.py
+
+No syntax-error output was reported prior to the completed run. Python's
+syntax check does not verify real-world behavior.
+
+======================================================================
+9. EXECUTION AND ACTUAL EXPERIMENT LOG
+======================================================================
+
+After confirming the safe operating area and local ability to stop motor
+motion, the following command was issued on the Jetson:
+
+    python ~/pioneer_move_10cm.py
+
+Actual terminal output provided from the successful run:
+
+    [INFO] [1794401191.287534]: Waiting for fresh odometry...
+    [INFO] [1794401191.672371]: Initial position: x=-0.351 y=-0.027
+    [INFO] [1794401191.685381]: Enabling motors...
+    [INFO] [1794401191.819131]: Motors enabled
+    [INFO] [1794401191.832297]: Starting forward movement
+    [INFO] [1794401191.844378]: Distance: 0.000 m
+    [INFO] [1794401192.443940]: Distance: 0.020 m
+    [INFO] [1794401193.044274]: Distance: 0.049 m
+    [INFO] [1794401193.544610]: Distance: 0.074 m
+    [INFO] [1794401193.744713]: Stopping threshold reached: 0.084 m
+    [INFO] [1794401193.755429]: Stopping robot...
+    [INFO] [1794401194.073390]: Motor disable service called
+    [INFO] [1794401194.088132]: Final odometry distance: 0.094 m
+
+The user subsequently confirmed that the motors were disabled after the
+experiment. The terminal log itself shows the motor-disable service was
+called; the user's confirmation supplies the additional observed final
+motor state.
+
+======================================================================
+10. RESULTS AND NUMERICAL ANALYSIS
+======================================================================
+
+Metric                                     Value
+---------------------------------------------------------------
+Nominal displacement target                0.100 m (10.0 cm)
+Software stop threshold                    0.080 m (8.0 cm)
+Commanded forward speed                    0.050 m/s
+Commanded angular speed                    0.000 rad/s
+Initial odometry position                  (-0.351, -0.027) m
+Reported displacement at stop threshold    0.084 m (8.4 cm)
+Final reported odometry displacement       0.094 m (9.4 cm)
+Signed error (target minus measured)       +0.006 m (+0.6 cm)
+Absolute error relative to target          0.006 m (0.6 cm)
+Relative odometry error                    6%
+Additional reported distance after trigger 0.010 m (1.0 cm)
+Motor-disable service                      Called
+Final motor state                          Confirmed disabled by user
+
+Calculations:
+
+  Target minus final odometry distance:
+
+      e = 0.100 - 0.094 = 0.006 m = 0.6 cm
+
+  Relative error with respect to the nominal target:
+
+      e_rel = (0.006 / 0.100) * 100 = 6%
+
+  Additional odometry displacement between stopping decision and final
+  recorded value:
+
+      d_additional = 0.094 - 0.084 = 0.010 m = 1.0 cm
+
+Timing based on logged timestamps:
+
+  Motor-enabled confirmation:              1794401191.819131
+  Start movement log:                      1794401191.832297
+  Stop threshold reached:                  1794401193.744713
+  Motor-disable service called:            1794401194.073390
+  Final distance logged:                   1794401194.088132
+
+  Time from 'Starting forward movement' to stop threshold:
+      approximately 1.91 seconds.
+
+  Time from stop-threshold log to motor-disable-service log:
+      approximately 0.33 seconds.
+
+These timestamps are software logging points; they do not directly measure
+wheel braking time or physical stop time.
+
+Note: the first odometry reading reported (0,0), while the experiment's
+own initial odometry position was (-0.351,-0.027) m. This is not a
+contradiction: the script used its current pose at execution time as
+its reference and calculated the displacement relative to that pose.
+
+======================================================================
+11. INTERPRETATION, LIMITATIONS, AND CONCLUSIONS
+======================================================================
+
+Demonstrated by this run:
+
+- The Jetson successfully operated the Pioneer through ROSARIA.
+- Motor enable succeeded and was confirmed by motor-state feedback.
+- Forward commands were issued at a low programmed speed.
+- Odometry increased during the command interval.
+- The script entered its stopping sequence when the estimated distance
+  passed 0.08 m.
+- The final recorded planar odometry displacement was 0.094 m (9.4 cm).
+- A motor-disable request was sent, and the user confirmed that the
+  motors were disabled afterward.
+
+Not yet demonstrated:
+
+- Independent physical measurement of exactly how far the robot moved.
+- Repeatability, absolute accuracy, or systematic braking distance.
+- Robustness to every power, communication, or motor-controller fault.
+- Collision avoidance or autonomous navigation.
+- Heading consistency measured independently of odometry.
+
+A 0.6-cm discrepancy relative to the 10-cm target is small for this
+initial software-controlled trial, but it is an odometry-based comparison.
+It should not be described as verified physical positioning accuracy.
+
+The experiment is a successful preliminary demonstration of controlled
+linear motion and odometry-based stopping using ROSARIA. The verified
+outcome supports the next phase: carefully repeat and physically measure
+short translations, then test low-angle rotational control under the
+same safety precautions before integrating person-following behavior.
+
+======================================================================
+12. REPRODUCIBILITY / USEFUL COMMANDS
+======================================================================
+
+ROS environment and startup:
+
+    source /opt/ros/melodic/setup.bash
+    source ~/catkin_ws/devel/setup.bash
+    roscore
+
+    rosrun rosaria RosAria _port:=/dev/ttyUSB0
+
+Check state and ROS interfaces:
+
+    rosnode list
+    rostopic list | grep RosAria
+    rostopic echo -n 1 /RosAria/pose
+    rostopic echo -n 1 /RosAria/motors_state
+    rosservice list | grep RosAria
+    rostopic info /RosAria/cmd_vel
+
+Explicit zero-velocity command:
+
+    rostopic pub -1 /RosAria/cmd_vel geometry_msgs/Twist \
+      "{linear: {x: 0.0, y: 0.0, z: 0.0}, angular: {x: 0.0, y: 0.0, z: 0.0}}"
+
+Inspect installed watchdog code:
+
+    sed -n '510,525p' ~/catkin_ws/src/rosaria/RosAria.cpp
+    sed -n '730,755p' ~/catkin_ws/src/rosaria/RosAria.cpp
+
+Check Python 2 ROS dependencies:
+
+    python -c "import rospy; from nav_msgs.msg import Odometry; \
+      from geometry_msgs.msg import Twist; print('ROS Python 2 OK')"
+
+Script validation and one-off trial (ONLY after site safety checks):
+
+    python -m py_compile ~/pioneer_move_10cm.py
+    python ~/pioneer_move_10cm.py
+
+After motion:
+
+    rostopic echo -n 1 /RosAria/motors_state
+    rostopic echo -n 1 /RosAria/pose
+
+WARNING: Re-running the movement script commands another physical move.
+It must never be treated as a read-only verification command.
+
+======================================================================
+END OF REPORT
+======================================================================

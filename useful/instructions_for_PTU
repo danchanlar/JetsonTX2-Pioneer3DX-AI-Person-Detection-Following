@@ -1,0 +1,39 @@
+PTU CONTROL AND SERIAL COMMUNICATION VERIFICATION
+
+ssh perception@192.168.170.142
+
+1. SHORT COMMAND REFERENCE
+---------------------------
+#Terminal 1 - ROS environment
+source /opt/ros/melodic/setup.bash
+source ~/catkin_ws/devel/setup.bash
+
+# Start ROS master in first terminal, if not already running
+roscore
+
+# Terminal 2 - Start PTU driver in second terminal
+source /opt/ros/melodic/setup.bash
+source ~/catkin_ws/devel/setup.bash
+roslaunch flir_ptu_driver ptu.launch port:=/dev/ttyUSB1 limits_enabled:=true
+
+Terminal 3
+# Inspect current angles and configured speeds
+rostopic echo -n 1 /joint_states  (με αυτο επιβεβαιωνουμε τη θεση μετα την εντολη κινησης)
+
+# Set low speed at current VERIFIED zero position
+rostopic pub -1 /ptu/cmd sensor_msgs/JointState \
+"{name: ['ptu_pan', 'ptu_tilt'], position: [0.0, 0.0], velocity: [0.1, 0.1]}"
+
+# Pan +5 degrees (only with clearance and known current position)
+rostopic pub -1 /ptu/cmd sensor_msgs/JointState \
+"{name: ['ptu_pan', 'ptu_tilt'], position: [0.0873, 0.0], velocity: [0.1, 0.1]}"
+
+# Tilt +5 degrees (only with clearance and known current position)
+rostopic pub -1 /ptu/cmd sensor_msgs/JointState \
+"{name: ['ptu_pan', 'ptu_tilt'], position: [0.0, 0.0873], velocity: [0.1, 0.1]}"
+
+# Return to zero only when safe to do so
+rostopic pub -1 /ptu/cmd sensor_msgs/JointState \
+"{name: ['ptu_pan', 'ptu_tilt'], position: [0.0, 0.0], velocity: [0.1, 0.1]}"
+
+

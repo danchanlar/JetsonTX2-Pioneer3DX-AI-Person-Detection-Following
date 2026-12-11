@@ -1,0 +1,69 @@
+ROS Integration & PTU-Based Person Tracking
+
+Required Terminals
+We will use six terminals, all connected to the Jetson TX2.
+Terminal	Function	       Program
+Terminal 1	ROS Master	       roscore
+Terminal 2	ROS Integration	       person_ros_bridge.py
+Terminal 3	AI Person Detection    person_detector_udp.py
+Terminal 4	FLIR PTU Driver	       ptu.launch
+Terminal 5	ROS Monitoring	       rostopic echo
+Terminal 6	PTU Person Tracking    ptu_person_tracker_v2.py
+
+All temrinals should be connected to jetson (ssh perception@192.168.170.167)
+
+Terminal 1 — ROS Master
+ssh perception@192.168.170.167
+source /opt/ros/melodic/setup.bash
+source ~/catkin_ws/devel/setup.bash
+roscore
+
+Terminal 2 — ROS Integration Bridge
+ssh perception@192.168.170.167
+source /opt/ros/melodic/setup.bash
+source ~/catkin_ws/devel/setup.bash
+python ~/person_detection/person_ros_bridge.py
+
+Terminal 3 — SSD-MobileNet V2 Person Detection
+ssh perception@192.168.170.167
+cd ~/person_detection/jetson-inference
+export LD_LIBRARY_PATH="$PWD/build/aarch64/lib:/usr/local/cuda/lib64:${LD_LIBRARY_PATH:-}"
+export PYTHONPATH="$PWD/python/python:$PWD/utils/python/python:$PWD/build/aarch64/lib/python/3.6:${PYTHONPATH:-}"
+
+cd build/aarch64/bin
+python3 ~/person_detection/person_detector_udp.py
+
+Terminal 4 — FLIR PTU Driver
+ssh perception@192.168.170.167
+source /opt/ros/melodic/setup.bash
+source ~/catkin_ws/devel/setup.bash
+ls -l /dev/ttyUSB*
+
+roslaunch flir_ptu_driver ptu.launch \
+  port:=/dev/ttyUSB1 \
+  limits_enabled:=true
+  
+  
+Terminal 5 — ROS Monitoring
+ssh perception@192.168.170.167
+source /opt/ros/melodic/setup.bash
+source ~/catkin_ws/devel/setup.bash
+rostopic list | grep person
+rostopic echo /person/center
+rostopic echo /person/visible
+rostopic echo /joint_states
+rostopic info /ptu/cmd
+
+
+Terminal 6 — PTU Person Tracker V2
+ssh perception@192.168.170.167
+source /opt/ros/melodic/setup.bash
+source ~/catkin_ws/devel/setup.bash
+grep -E "CONTROL_HZ|MAX_STEP =|COMMAND_VELOCITY =|ALPHA =|DEAD_ZONE =|MAX_OFFSET =" \
+~/person_detection/ptu_person_tracker_v2.py
+
+python ~/person_detection/ptu_person_tracker_v2.py (run dry test)
+
+-----real movement-------
+python ~/person_detection/ptu_person_tracker_v2.py \
+  --move --confirm-calibrated
